@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>像素賽車</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #222; color: #fff; font-family: monospace; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; overflow: hidden; }
+        #game-container { position: relative; border: 4px solid #fff; }
+        canvas { background: #444; display: block; max-width: 100vw; max-height: 80vh; }
+        #ui { position: absolute; top: 10px; left: 10px; pointer-events: none; text-shadow: 2px 2px #000; font-size: 14px; }
+        #menu, #overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; }
+        .hidden { display: none !important; }
+        button { padding: 15px 30px; font-size: 20px; cursor: pointer; background: #e74c3c; color: white; border: none; border-radius: 5px; margin-top: 20px; }
+        button:active { transform: scale(0.95); }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="400" height="600"></canvas>
+        <div id="ui">
+            關卡: <span id="level-val">1</span> | 
+            得分: <span id="score-val">0</span> | 
+            時間: <span id="time-val">0</span>s
+        </div>
+
+        <div id="menu">
+            <h1>PIXEL RACER</h1>
+            <p>使用 ⬅️ ➡️ 鍵或點擊左右側移動</p>
+            <button id="start-btn">點擊開始遊戲</button>
+        </div>
+
+        <div id="overlay" class="hidden">
+            <h2 id="status-text">GAME OVER</h2>
+            <p id="final-stats"></p>
+            <button id="next-btn">下一關</button>
+            <button id="restart-btn">返回選單</button>
+        </div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // 遊戲狀態
+    let state = {
+        active: false,
+        level: 1,
+        score: 0,
+        time: 0,
+        startTime: 0,
+        speed: 5,
+        roadOffset: 0
+    };
+
+    let player = { x: 200, y: 500 };
+    let enemies = [];
+    let keys = {};
+
+    // 事件監聽
+    document.getElementById('start-btn').onclick = () => startGame();
+    document.getElementById('next-btn').onclick = () => nextLevel();
+    document.getElementById('restart-btn').onclick = () => location.reload();
+    window.onkeydown = e => keys[e.code] = true;
+    window.onkeyup = e => keys[e.code] = false;
+
+    // 點擊移動 (給手機用戶)
+    canvas.onmousedown = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const clickX = e.clientX - rect.left;
+        if (clickX < rect.width / 2) keys['ArrowLeft'] = true;
+        else keys['ArrowRight'] = true;
+    };
+    canvas.onmouseup = () => { delete keys['ArrowLeft']; delete keys['ArrowRight']; };
+
+    function startGame() {
+        document.getElementById('menu').classList.add('hidden');
+        initLevel();
+    }
+
+    function initLevel() {
+        state.active = true;
+        state.startTime = Date.now();
+        state.speed = 5 + (state.level * 2);
+        enemies = [];
+        player.x = 200;
+        document.getElementById('overlay').classList.add('hidden');
+        requestAnimationFrame(gameLoop);
+    }
+
+    function gameLoop() {
+        if (!state.active) return;
+
+        // 1. 背景繪製
+        ctx.fillStyle = "#2d5a27"; // 草地
+        ctx.fillRect(0,0,400,600);
+        ctx.fillStyle = "#333";    // 道路
+        ctx.fillRect(50, 0, 300, 600);
+        
+        state.roadOffset += state.speed;
+        if (state.roadOffset > 80) state.roadOffset = 0;
+        ctx.strokeStyle = "#fff";
+        ctx.setLineDash([40, 40]);
+        ctx.lineDashOffset = -state.roadOffset;
+        ctx.beginPath();
+        ctx.moveTo(150,0); ctx.lineTo(150,600);
+        ctx.moveTo(250,0); ctx.lineTo(250,600);
+        ctx.stroke();
+
+        // 2. 玩家控制
+        if (keys['ArrowLeft'] && player.x > 75) player.x -= 7;
+        if (keys['ArrowRight'] && player.x < 325) player.x += 7;
+        
+        drawCar(player.x, player.y, 'red');
+
+        // 3. 敵人與碰撞
+        if (Math.random() < 0.02 + (state.level * 0.01)) {
+            if (enemies.length === 0 || enemies[enemies.length-1].y > 200) {
+                enemies.push({ x: [75, 175, 275][Math.floor(Math.random()*3)], y: -100 });
+            }
+        }
+
+        enemies.forEach((enemy, i) => {
+            enemy.y += state.speed;
+            drawCar(enemy.x, enemy.y, 'blue');
+            if (Math.abs(player.x - enemy.x) < 30 && Math.abs(player.y - enemy.y) < 50) endGame(false);
+            if (enemy.y > 600) { enemies.splice(i, 1); state.score += 10; }
+        });
+
+        // 4. UI 更新與過關
+        state.time = Math.floor((Date.now() - state.startTime) / 1000);
+        document.getElementById('level-val').innerText = state.level;
+        document.getElementById('score-val').innerText = state.score;
+        document.getElementById('time-val').innerText = state.time;
+
+        if (state.time >= 10) endGame(true);
+        else requestAnimationFrame(gameLoop);
+    }
+
+    function drawCar(x, y, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x - 15, y, 30, 50);
+        ctx.fillStyle = "#000";
+        ctx.fillRect(x - 18, y + 5, 5, 10);
+        ctx.fillRect(x + 13, y + 5, 5, 10);
+        ctx.fillRect(x - 18, y + 35, 5, 10);
+        ctx.fillRect(x + 13, y + 35, 5, 10);
+    }
+
+    function endGame(win) {
+        state.active = false;
+        const overlay = document.getElementById('overlay');
+        overlay.classList.remove('hidden');
+        if (win && state.level < 5) {
+            document.getElementById('status-text').innerText = "Level Clear!";
+            document.getElementById('next-btn').classList.remove('hidden');
+        } else {
+            document.getElementById('status-text').innerText = win ? "🏆 你是冠軍！" : "💥 撞車了！";
+            document.getElementById('next-btn').classList.add('hidden');
+        }
+        document.getElementById('final-stats').innerText = `分數: ${state.score}`;
+    }
+
+    function nextLevel() {
+        state.level++;
+        initLevel();
+    }
+</script>
+</body>
+</html>
